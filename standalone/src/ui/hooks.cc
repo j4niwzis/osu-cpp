@@ -24,6 +24,7 @@ import client.mirrors;
 import client.replaycache;
 import osu.svc.game;
 import osu.svc.maps;
+import osu.svc.skin_offer;
 import osu.ui.model;
 import osu.ui.events;
 import osu.ui.input;
@@ -55,6 +56,7 @@ struct Hooks {
     this->followListing(m);
     this->followFound(m);
     this->followReplays(m);
+    this->followSkinOffer(m);
     this->followNotices(m);
     m.endBatch();
   }
@@ -224,6 +226,11 @@ struct Hooks {
                 .doubleTime = osu::hasMod(mods, osu::mod::kDoubleTime),
                 .hidden = osu::hasMod(mods, osu::mod::kHidden),
                 .autoplay = game.launch().autoplay});
+    // The classic artwork offered, where the player has no skin.
+    if (game.skinOffer().shouldOffer()) {
+      put(m, Licence{osu::svc::SkinOffer::licence()});
+      put(m, SkinAsk{.open = true, .downloading = false, .status = game.skinOffer().status()});
+    }
     // Given a beatmap on the command line: straight to it, in song select
     // -- and, given a replay of it too, straight into watching it.
     if (const std::string &given = game.maps().givenKey(); !given.empty()) {
@@ -297,6 +304,13 @@ struct Hooks {
         if (row != nullptr) this->startPlay(m, now.chosen, 0, path, row->legacyRules);
         break;
       }
+      case Ask::kSkinDownload:
+        game.skinOffer().start();
+        break;
+      case Ask::kSkinDecline:
+        game.skinOffer().decline();
+        put(m, SkinAsk{});
+        break;
       case Ask::kQuit: {
         sdl::SDL_Event quit{};
         quit.type = sdl::SDL_EVENT_QUIT;
@@ -596,6 +610,21 @@ struct Hooks {
     syncList<ReplayRow>(m, std::move(rows));
   }
 
+  // The artwork offer: what is happening, and the skin read again once
+  // it is installed.
+  template <class M> void followSkinOffer(M &m) {
+    auto &game = osu::svc::game();
+    auto &offer = game.skinOffer();
+    if (offer.takeInstalled()) {
+      game.skin().load(game.skin().root());
+      put(m, SkinAsk{});
+      game.notify("Classic artwork installed", colour::kOk);
+      return;
+    }
+    const SkinAsk &shown = *m.template look<SkinAsk>();
+    if (shown.open) putIfChanged(m, SkinAsk{.open = true, .downloading = offer.downloading(), .status = offer.status()});
+  }
+
   // The newest notice in the corner, for four seconds.
   template <class M> void followNotices(M &m) {
     auto &game = osu::svc::game();
@@ -612,6 +641,7 @@ struct Hooks {
       put(m, SettingsOpen{!now.settingsOpen.open});
       return true;
     }
+    if (now.skinAsk.open) return false;  // answered by its buttons
     // Esc: the topmost thing open closed first.
     if (key == in::kKeyEscape && press) {
       if (now.deleteAsk.open) {
@@ -703,7 +733,8 @@ struct Hooks {
   }
   template <class M> bool typed(M &m, const Osu &now, std::uint32_t cp) {
     const Screen screen = now.screen.screen;
-    if ((screen != Screen::kSongSelect && screen != Screen::kDownload) || now.settingsOpen.open || now.deleteAsk.open || now.modsOpen.open)
+    if ((screen != Screen::kSongSelect && screen != Screen::kDownload) || now.settingsOpen.open || now.deleteAsk.open || now.modsOpen.open ||
+        now.skinAsk.open)
       return false;
     if (cp < 0x20 || cp == 0x7f) return false;
     std::string text = screen == Screen::kDownload ? now.listing.query : now.search.text;

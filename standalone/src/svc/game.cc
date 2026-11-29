@@ -25,6 +25,7 @@ import client.mirrors;
 import osu.svc.maps;
 import osu.svc.music;
 import osu.svc.play;
+import osu.svc.skin_offer;
 
 export namespace osu::svc {
 
@@ -55,6 +56,7 @@ class Game {
     fMods = fLaunch.mods;
     fSkin = std::make_unique<client::Skin>(fLaunch.skin);
     fPlay = std::make_unique<Play>(fAudio, *fSkin, fSettings);
+    fSkinOffer.configure(fLaunch.skin, fLaunch.offerSkinDownload);
     fSettings.load(platform::system::mapsDirectory().parent_path() / "settings.json");
   }
   // Everything that needs the window to be up: the fonts (the scene's text
@@ -111,6 +113,7 @@ class Game {
   [[nodiscard]] Music &music() noexcept { return fMusic; }
   [[nodiscard]] Play &play() noexcept { return *fPlay; }
   [[nodiscard]] client::ReplayIndex &replays() noexcept { return fReplays; }
+  [[nodiscard]] SkinOffer &skinOffer() noexcept { return fSkinOffer; }
   [[nodiscard]] skia::SkFont &uiFont() noexcept { return fUiFont; }
   [[nodiscard]] skia::SkFont &displayFont() noexcept { return fDisplayFont; }
   [[nodiscard]] std::mt19937 &rng() noexcept { return fRng; }
@@ -195,6 +198,7 @@ class Game {
   client::ReplayIndex fReplays;
   client::mirrors::Mirrors fMirrors;
   std::uint64_t fFoundRevision = 0;
+  SkinOffer fSkinOffer;
   skia::SkFont fUiFont, fDisplayFont;
   std::mt19937 fRng{std::random_device{}()};
   osu::ModSet fMods = osu::mod::kNone;

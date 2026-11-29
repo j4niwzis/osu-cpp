@@ -166,6 +166,20 @@ struct SettingsOpen {
   friend bool operator==(const SettingsOpen &, const SettingsOpen &) = default;
 };
 
+// The classic artwork offered (osu::svc::SkinOffer): open while asking or
+// fetching; what is happening said under it.
+struct SkinAsk {
+  bool open = false;
+  bool downloading = false;
+  std::string status;
+  friend bool operator==(const SkinAsk &, const SkinAsk &) = default;
+};
+// The licence the artwork comes under, shown with the offer.
+struct Licence {
+  std::string text;
+  friend bool operator==(const Licence &, const Licence &) = default;
+};
+
 // ---- a play ----
 // Over the play while it is stopped: paused, or failed.
 struct Paused {
@@ -226,6 +240,8 @@ struct Osu {
   ModsOpen modsOpen;
   skiff::model::Keyed<std::string, Setting> settings;
   SettingsOpen settingsOpen;
+  SkinAsk skinAsk;
+  Licence licence;
   Paused paused;
   Result result;
   Notice notice;

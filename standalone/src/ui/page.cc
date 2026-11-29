@@ -22,6 +22,7 @@ import osu.ui.settings_panel;
 import osu.ui.mods_panel;
 import osu.ui.delete_dialog;
 import osu.ui.notice;
+import osu.ui.skin_offer_dialog;
 
 export namespace osu::ui {
 
@@ -90,6 +91,7 @@ inline auto page() {
              modsPanel(),
              settingsPanel(),
              deleteDialog(),
+             skinOfferDialog(),
              notice()));
 }
 

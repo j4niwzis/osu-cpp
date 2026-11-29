@@ -58,6 +58,8 @@ enum class Ask : std::uint8_t {
   kSearchListing,  // the listing searched for what it says now
   kMoreListing,    // the next page of it
   kWatchAsked,     // the replay replayAsked() names, watched
+  kSkinDownload,   // the classic artwork fetched
+  kSkinDecline,    // and not, ever
 };
 // What is asked and not yet done: done by the hooks before the next frame.
 [[nodiscard]] inline std::vector<Ask> &asks() {
