@@ -1,8 +1,7 @@
 import std;
 import osu;
-import app;
+import osu.svc.game;
 import platform.android.api;
-import platform.android_runtime;
 import platform.system;
 
 namespace {
@@ -51,30 +50,25 @@ void sayEverythingToTheSystemLog() {
 
 } // namespace
 
-extern "C" void android_main(android_app *state) {
-  sayEverythingToTheSystemLog();
-  platform::android::attach(state);
+// The window, its tree and its hooks (ui/window_main.cc).
+int osu_window_main(int argc, char **argv);
 
+// SDL's activity starts the program here (SDL_main, as SDL_main.h renames
+// main on Android): the log brought over, the skin's folder made, the
+// game told, the window run.
+extern "C" int SDL_main(int argc, char **argv) {
+  sayEverythingToTheSystemLog();
   try {
-    (void)platform::android::enterImmersiveMode();
-    if (!platform::android::prepareAssets()) {
-      throw std::runtime_error("unable to prepare bundled assets");
-    }
-    const std::filesystem::path skinPath =
-        platform::system::applicationDataPath() / "skin";
+    const std::filesystem::path skinPath = platform::system::applicationDataPath() / "skin";
     std::error_code error;
     std::filesystem::create_directories(skinPath, error);
     if (error) {
-      throw std::runtime_error(
-          std::format("unable to create skin directory {}: {}",
-                      skinPath.string(), error.message()));
+      throw std::runtime_error(std::format("unable to create skin directory {}: {}", skinPath.string(), error.message()));
     }
-    client::App app(std::nullopt, osu::mod::kNone, false, false, {}, false,
-                    skinPath, false, true);
-    (void)app.run();
-    ANativeActivity_finish(state->activity);
+    osu::svc::game().configure(osu::svc::Launch{.skin = skinPath, .offerSkinDownload = true});
+    return osu_window_main(argc, argv);
   } catch (const std::exception &error) {
     std::println(std::cerr, "Android startup failed: {}", error.what());
-    ANativeActivity_finish(state->activity);
+    return 1;
   }
 }

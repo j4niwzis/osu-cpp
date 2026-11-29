@@ -76,7 +76,10 @@ inline constexpr std::uint32_t kMask = 1u << 30;
 // read, several for text typed (a codepoint each).
 [[nodiscard]] inline std::vector<client::Event> clientEvents(const sdl::SDL_Event &e) {
   std::vector<client::Event> out;
-  const double wall = platform::clock::milliseconds();
+  // When it happened, on the clock the game times input by: SDL stamps it
+  // (ns since SDL began); its age now, taken from the game's clock now.
+  const double ageMs = static_cast<double>(sdl::SDL_GetTicksNS() - e.common.timestamp) / 1.0e6;
+  const double wall = platform::clock::milliseconds() - std::max(0.0, ageMs);
   const auto add = [&](client::EventType type, std::int32_t a, std::int32_t b, float x, float y) {
     out.push_back(client::Event{.fWallMs = wall, .fType = type, .fA = a, .fB = b, .fX = x, .fY = y});
   };

@@ -1,8 +1,12 @@
 import std;
 import platform.system;
 import osu;
-import app;
 import archive;
+import osu.svc.game;
+
+// The window, its tree and its hooks (ui/window_main.cc): handed over to
+// once the command line is read and the game told what it asked for.
+int osu_window_main(int argc, char **argv);
 
 namespace {
 
@@ -391,9 +395,22 @@ int main(int argc, char **argv) {
     if (!beatmapPath.empty()) {
       set = client::loadBeatmapSet(beatmapPath);
     }
-    client::App app(std::move(set), mods, headless, autoplay, replayPath,
-                    record, skinPath, profile, offerSkinDownload);
-    return app.run();
+    // Without a window: the map played by the autoplay, its score printed.
+    if (headless) {
+      if (!set || set->fBeatmaps.empty()) return 1;
+      const osu::Beatmap map = client::loadBeatmap(*set, set->fBeatmaps.front());
+      std::println("{}", osu::runAutoplay(map, mods).fScore);
+      return 0;
+    }
+    osu::svc::game().configure(osu::svc::Launch{.set = std::move(set),
+                                                .mods = mods,
+                                                .autoplay = autoplay,
+                                                .replay = replayPath,
+                                                .record = record,
+                                                .skin = skinPath,
+                                                .profile = profile,
+                                                .offerSkinDownload = offerSkinDownload});
+    return osu_window_main(argc, argv);
   } catch (const osu::ParseError &e) {
     std::cerr << "Parse error: " << e.what() << '\n';
     return 1;

@@ -50,7 +50,7 @@ struct PlayLook {
 
 class Play {
  public:
-  Play(platform::sound::AudioPlayer &audio, Skin &skin, client::Settings &settings)
+  Play(platform::sound::AudioPlayer &audio, client::Skin &skin, client::Settings &settings)
       : fAudio(audio), fSkin(skin), fSettings(settings) {}
 
   // Loaded and ready, waiting for its first frame: the clock starts once
@@ -123,7 +123,7 @@ class Play {
     fView.setBackground(nullptr);
     if (!fMap->fMeta.fBackground.empty()) {
       const auto bytes = fSet->findFile(fMap->fMeta.fBackground);
-      if (!bytes.empty()) fView.setBackground(loadImage(bytes));
+      if (!bytes.empty()) fView.setBackground(client::loadImage(bytes));
     }
     fBackgroundScaled = false;
     fView.invalidate();
@@ -361,7 +361,7 @@ class Play {
       }
       if (wall - fScaleMovedWall < 250.0) return;  // still moving: stretched meanwhile
     }
-    Skin::Surfaces surfaces;
+    client::Skin::Surfaces surfaces;
     if (gpu) {
       surfaces = [canvas](int w, int h) {
         return canvas->makeSurface(skia::SkImageInfo::Make(w, h, skia::kRGBA_8888_SkColorType, skia::kPremul_SkAlphaType));
@@ -434,7 +434,7 @@ class Play {
   }
 
   platform::sound::AudioPlayer &fAudio;
-  Skin &fSkin;
+  client::Skin &fSkin;
   client::Settings &fSettings;
   skia::SkFont *fFont = nullptr, *fDisplayFont = nullptr;
 

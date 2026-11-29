@@ -82,21 +82,24 @@ else()
   CPMAddPackage(NAME osucpp SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/..)
 endif()
 
-# skiff, the UI framework: Skia wrapper, painter, scene graph, drawables.
-# Everything the client draws with comes from here; nothing in there knows
-# what a beatmap is. It lives in a repository of its own now, pinned to a
-# commit -- moving to a newer skiff should be a visible change here.
-# Half a declaration each: where they come from, which is what this project
-# knows because this project chose them. What they are -- what they need,
-# what they produce, what they are licensed under -- each says in its own
-# tree, and that is read once the provider has fetched it.
+# skiff, the UI framework, and skiff-framework, which hosts it: the window
+# (SDL3, Skia on GL or on the CPU), the program's tree in it and the hooks
+# the game drives it by (SKIFF_APP_WINDOW). The interface is written in
+# skiff.ui's combinators over a model; the game draws its own pictures (the
+# play) into the scene's canvas. Pinned, so that moving to a newer skiff is a
+# visible change here. skiff and skiff-widgets are pinned where the framework
+# pins them; the framework at its osu-window-hooks branch, which forwards the
+# hooks this client needs (a frame, raw input, how frames are made).
 #
-# OSU_SKIFF_SOURCE_DIR and OSU_SKIFF_WIDGETS_SOURCE_DIR still name a checkout
-# to build instead, for a build with no network.
+# OSU_SKIFF_SOURCE_DIR, OSU_SKIFF_WIDGETS_SOURCE_DIR and
+# OSU_SKIFF_FRAMEWORK_SOURCE_DIR still name a checkout to build instead, for
+# a build with no network.
 set(OSU_SKIFF_SOURCE_DIR "" CACHE PATH
   "Existing skiff checkout; avoids fetching it during offline builds")
 set(OSU_SKIFF_WIDGETS_SOURCE_DIR "" CACHE PATH
   "Existing skiff-widgets checkout; avoids fetching it during offline builds")
+set(OSU_SKIFF_FRAMEWORK_SOURCE_DIR "" CACHE PATH
+  "Existing skiff-framework checkout; avoids fetching it during offline builds")
 
 if(OSU_SKIFF_SOURCE_DIR)
   cme_declare_port(NAME skiff PROVIDES skiff
@@ -106,7 +109,8 @@ else()
     NAME skiff
     PROVIDES skiff
     GITHUB_REPOSITORY j4niwzis/skiff
-    GIT_TAG e2a4cd97a7c6ab947cc3b48da0bf983a8bc01281
+    GIT_TAG 0d89844d1d20fa9f5aebff0906ee605a78ec6549
+    VERSION 0.1.0
   )
 endif()
 if(OSU_SKIFF_WIDGETS_SOURCE_DIR)
@@ -117,11 +121,37 @@ else()
     NAME skiff-widgets
     PROVIDES skiff-widgets skiff_widgets
     GITHUB_REPOSITORY j4niwzis/skiff-widgets
-    GIT_TAG 13d1c1ba4e90aed6188b05061e7930f859de3c48
+    GIT_TAG dac8d83075919326fb823a18d89aa14d41709617
+    VERSION 0.1.0
+  )
+endif()
+if(OSU_SKIFF_FRAMEWORK_SOURCE_DIR)
+  cme_declare_port(NAME skiff-framework PROVIDES skiff-framework skiff_framework
+                   SOURCE_DIR "${OSU_SKIFF_FRAMEWORK_SOURCE_DIR}")
+else()
+  cme_declare_port(
+    NAME skiff-framework
+    PROVIDES skiff-framework skiff_framework
+    GITHUB_REPOSITORY j4niwzis/skiff-framework
+    GIT_TAG 007cee4d236b0e191b903a230aa9421233172bb6
+    VERSION 0.1.0
   )
 endif()
 
+# What of the framework is wanted: skiff.app with the canvas, in the window
+# -- not the site, the page served live, requests, the browser's storage or
+# the page written out with its model, none of which a native game uses.
+set(SKIFF_FRAMEWORK_APP ON CACHE BOOL "" FORCE)
+set(SKIFF_FRAMEWORK_CANVAS ON CACHE BOOL "" FORCE)
+set(SKIFF_FRAMEWORK_WINDOW ON CACHE BOOL "" FORCE)
+set(SKIFF_FRAMEWORK_SITE OFF CACHE BOOL "" FORCE)
+set(SKIFF_FRAMEWORK_NET OFF CACHE BOOL "" FORCE)
+set(SKIFF_FRAMEWORK_STORE OFF CACHE BOOL "" FORCE)
+set(SKIFF_FRAMEWORK_LIVE OFF CACHE BOOL "" FORCE)
+set(SKIFF_FRAMEWORK_SSR OFF CACHE BOOL "" FORCE)
+
 find_package(skiff-widgets REQUIRED)
+find_package(skiff-framework REQUIRED)
 
 # ---- Create binary ----
 
@@ -195,17 +225,6 @@ if(OSU_PLATFORM_SUFFIX)
   list(APPEND selected_cpp_sources ${platform_implementation_sources})
 endif()
 
-# The Vulkan presenter is a freedesktop overlay like any other, and it names
-# Skia's Graphite backend: a build that did not ask for that backend has no
-# such thing to name. Where it was not asked for, the unsuffixed file stands
-# in -- the same calls, answering that there is no device here -- which is
-# what keeps the client free of ifdefs about it.
-if(NOT OSU_VULKAN)
-  list(FILTER selected_cpp_sources EXCLUDE REGEX "/platform/vulkan_[^/]*\\.cc$")
-  list(APPEND selected_cpp_sources
-       "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/vulkan.cc")
-  list(REMOVE_DUPLICATES selected_cpp_sources)
-endif()
 
 list(REMOVE_DUPLICATES selected_cpp_sources)
 
@@ -269,7 +288,9 @@ target_include_directories(${PROJECT_NAME} PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
-set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD 23)
+# C++26, as skiff-framework's modules are: a module is read under the
+# flags it was compiled with.
+set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD 26)
 
 # Where the bundled assets end up, so the client can find them when installed
 # and when run straight from the build tree.
@@ -278,19 +299,6 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
   OSU_CLIENT_SOURCE_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets"
 )
 
-if(NOT EMSCRIPTEN_BUILD AND WAYLAND_CLIENT_FOUND)
-  target_compile_definitions(${PROJECT_NAME} PRIVATE OSU_WAYLAND_TOUCH=1)
-  target_include_directories(${PROJECT_NAME} PRIVATE
-    ${WAYLAND_CLIENT_INCLUDE_DIRS}
-  )
-  # The touch bridge resolves GLFW's native Wayland accessors dynamically so
-  # X11-only builds remain valid. When GLFW is linked statically those two
-  # symbols need to be retained in the executable's dynamic symbol table.
-  target_link_options(${PROJECT_NAME} PRIVATE
-    "LINKER:--export-dynamic-symbol=glfwGetWaylandDisplay"
-    "LINKER:--export-dynamic-symbol=glfwGetWaylandWindow"
-  )
-endif()
 
 # ---- Link ----
 #
@@ -370,6 +378,9 @@ elseif(ANDROID)
   endif()
   target_link_libraries(${PROJECT_NAME}
     osucpp::osucpp
+    skiff::app_window
+    skiff::framework
+    skiff::window
     skiff::widgets
     skiff::skiff
     Threads::Threads
@@ -390,12 +401,12 @@ elseif(ANDROID)
 else()
   target_link_libraries(${PROJECT_NAME}
     osucpp::osucpp
+    skiff::app_window
+    skiff::framework
+    skiff::window
     skiff::widgets
     skiff::skiff
     Threads::Threads
-    OpenGL::GL
-    glfw::glfw
-    ${WAYLAND_CLIENT_LDFLAGS} ${WAYLAND_CLIENT_LIBRARIES}
     OpenAL::OpenAL
     Skia::skia
     libzip::zip
@@ -404,29 +415,10 @@ else()
     Boost::asio_core Boost::beast Boost::json
     OpenSSL::SSL
     OpenSSL::Crypto
-    # present.cc resolves EGL/GLX at run time rather than linking against
-    # them, so that a machine without either still builds and runs.
     ${CMAKE_DL_LIBS}
   )
 endif()
 
-# The desktop's own file dialog, over D-Bus. Detected rather than required:
-# without sd-bus the portal module compiles to "no portal here" and the
-# client falls back to whatever dialog binary is installed. Inside a Flatpak
-# there is no such binary and no such fallback, so this is what makes an
-# import work there at all.
-if(NOT EMSCRIPTEN_BUILD AND NOT ANDROID)
-  # Asked for in dependencies.cmake, and used here if it was found.
-  if(TARGET basu::basu)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE OSU_HAVE_SDBUS=1)
-    target_link_libraries(${PROJECT_NAME} basu::basu)
-    message(STATUS "file dialogs: xdg-desktop-portal over sd-bus")
-  else()
-    message(STATUS
-      "file dialogs: no sd-bus (libsystemd, basu or elogind), "
-      "falling back to zenity/kdialog")
-  endif()
-endif()
 
 # Video export through libavcodec, when OSU_VIDEO_LIBAV asked for FFmpeg in
 # dependencies.cmake.
@@ -447,7 +439,7 @@ endif()
 option(OSU_MODULE_DEBUG_INFO
   "Compile this project's module libraries with debug information" OFF)
 if(NOT OSU_MODULE_DEBUG_INFO)
-  foreach(osu_module_target skiff skiff-widgets osucpp ${PROJECT_NAME})
+  foreach(osu_module_target skiff skiff-widgets skiff_framework skiff_framework_window skiff_framework_app_window osucpp ${PROJECT_NAME})
     if(NOT TARGET ${osu_module_target})
       continue()
     endif()

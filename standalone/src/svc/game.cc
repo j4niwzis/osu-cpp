@@ -50,7 +50,7 @@ class Game {
   void configure(Launch launch) {
     fLaunch = std::move(launch);
     fMods = fLaunch.mods;
-    fSkin = std::make_unique<Skin>(fLaunch.skin);
+    fSkin = std::make_unique<client::Skin>(fLaunch.skin);
     fPlay = std::make_unique<Play>(fAudio, *fSkin, fSettings);
     fSettings.load(platform::system::mapsDirectory().parent_path() / "settings.json");
   }
@@ -73,7 +73,7 @@ class Game {
   [[nodiscard]] const Launch &launch() const noexcept { return fLaunch; }
 
   [[nodiscard]] client::Settings &settings() noexcept { return fSettings; }
-  [[nodiscard]] Skin &skin() noexcept { return *fSkin; }
+  [[nodiscard]] client::Skin &skin() noexcept { return *fSkin; }
   [[nodiscard]] Maps &maps() noexcept { return fMaps; }
   [[nodiscard]] Music &music() noexcept { return fMusic; }
   [[nodiscard]] Play &play() noexcept { return *fPlay; }
@@ -152,7 +152,7 @@ class Game {
  private:
   Launch fLaunch;
   client::Settings fSettings;
-  std::unique_ptr<Skin> fSkin;
+  std::unique_ptr<client::Skin> fSkin;
   platform::sound::AudioPlayer fAudio;
   Maps fMaps;
   Music fMusic{fAudio};

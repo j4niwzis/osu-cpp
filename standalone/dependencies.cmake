@@ -70,31 +70,7 @@ option(OSU_WAYLAND "Reach GL through EGL, and build the Wayland touch bridge"
 #
 # So no interface is asked for. A Skia built here is built without one, and a
 # Skia already installed is used whichever way it was built.
-# The other backend, where it is asked for.
-#
-# Graphite is the one Skia is writing in place of Ganesh, and it speaks
-# Vulkan rather than GL. Which of them this client draws through is a
-# setting rather than a build, so a machine whose driver refuses Vulkan
-# still has the GL renderer it always had.
-#
-# Off by default, and the reason is what asking costs. No distribution ships
-# a Skia with Graphite in it, so a build that names this component cannot be
-# answered by the machine's own Skia at all: it builds one, which is an hour
-# of a computer for a backend the person building may not have wanted. On,
-# it is a build that has both and chooses at run time.
-#
-# Never on a phone, in a browser or in a cross build for a device: Android's
-# Vulkan is reached differently, a browser has none, and a device build
-# should not carry a backend nobody there asked for.
 set(OSU_SKIA_COMPONENTS gl png jpeg freetype)
-option(OSU_VULKAN "Draw through Graphite on Vulkan where a driver allows it"
-       OFF)
-if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN_BUILD AND
-   NOT CMAKE_CROSSCOMPILING AND OSU_VULKAN)
-  list(APPEND OSU_SKIA_COMPONENTS graphite-vulkan)
-else()
-  set(OSU_VULKAN OFF)
-endif()
 find_package(Skia REQUIRED COMPONENTS ${OSU_SKIA_COMPONENTS})
 find_package(libzip REQUIRED)
 find_package(SndFile REQUIRED)
@@ -119,29 +95,11 @@ else()
   # this project would rather set a version floor than write one. Asio's TLS
   # has no other backend, so this is the whole of that decision.
   find_package(OpenSSL 3.0 REQUIRED)
-  find_package(glfw3 REQUIRED)
+  # The window, its GL and its input are skiff-framework's (SDL3), found
+  # by it.
   find_package(OpenAL REQUIRED)
-  # GLFW has no touch API.  When Wayland development files are available a
-  # small native bridge turns the first contact into the pointer events the
-  # rest of the client already understands.  It stays optional so X11 and
-  # non-Linux builds retain exactly their existing dependency set.
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND OSU_WAYLAND)
-    pkg_check_modules(WAYLAND_CLIENT wayland-client)
-  endif()
 endif()
 
-# The desktop's own file dialog, over D-Bus; CMakeLists.txt uses it when it is
-# found.
-#
-# sd-bus comes from systemd, from basu (the same API unbundled, for systems
-# without systemd) or from elogind. Whichever is installed will do, and a
-# machine with none of them gets basu built from source -- it is the small
-# one, and the only reason to ask for the other two first is that they are
-# already there. Which one answered is not asked: the port arranges the
-# headers so that one spelling works for all three.
-if(NOT EMSCRIPTEN_BUILD AND NOT ANDROID)
-  find_package(basu)
-endif()
 
 # Video export through libavcodec rather than through an ffmpeg process. Off
 # by default because it is a build dependency for a feature most builds do not
