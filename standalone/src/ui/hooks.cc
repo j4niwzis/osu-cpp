@@ -58,10 +58,15 @@ struct Hooks {
 
  private:
   // The screen the game is on, into the model where it changed.
+  // Each part the game keeps (client::App, which owns what it says), into
+  // the model where it changed: the tree follows the game.
+  template <class T, class M> static void mirror(M &m, T now) {
+    if (*m.template look<T>() != now) (void)m.apply(skiff::model::over<T>(skiff::model::setTo(std::move(now))));
+  }
   template <class M> static void sync(M &m) {
-    const auto screen = static_cast<Screen>(client::App::current().screenIndex());
-    if (m.template look<OnScreen>()->screen != screen)
-      (void)m.apply(skiff::model::over<OnScreen>(skiff::model::setTo(OnScreen{screen})));
+    const client::App &game = client::App::current();
+    mirror(m, OnScreen{static_cast<Screen>(game.screenIndex())});
+    mirror(m, game.deleteAsk());
   }
 };
 

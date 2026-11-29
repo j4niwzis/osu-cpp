@@ -7,12 +7,15 @@ import std;
 import skiff.app;
 import osu.ui.model;
 import osu.ui.stage;
+import osu.ui.delete_dialog;
 
 export namespace osu::ui {
 
 inline auto page() {
   using namespace skiff::ui;
-  return state<OnScreen>(column(vbox(0.0f, {.fill = true}), Stage{}));
+  // The stage under everything; the dialogs over it, each shown where its
+  // part says it is open.
+  return state<OnScreen>(state<DeleteAsk>(layer(Stage{}, deleteDialog())));
 }
 
 }  // namespace osu::ui
