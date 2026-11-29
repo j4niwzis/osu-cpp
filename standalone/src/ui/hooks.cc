@@ -19,6 +19,9 @@ import client.input;
 import client.settings;
 import client.library;
 import client.playresult;
+import client.listing;
+import client.mirrors;
+import client.replaycache;
 import osu.svc.game;
 import osu.svc.maps;
 import osu.ui.model;
@@ -42,12 +45,16 @@ struct Hooks {
     m.beginBatch();
     for (const Ask what : std::exchange(asks(), {})) this->perform(m, what);
     game.maps().tick();
+    game.tickNetwork();
     this->followSearch(m);
     this->followChoice(m);
     this->followSettings(m);
     this->followMods(m);
     this->followMusic(m);
     this->followPlay(m);
+    this->followListing(m);
+    this->followFound(m);
+    this->followReplays(m);
     this->followNotices(m);
     m.endBatch();
   }
@@ -235,7 +242,7 @@ struct Hooks {
         this->startPlay(m, now.chosen, 0);
         break;
       case Ask::kRetry:
-        this->startPlay(m, fPlayed, now.paused.retries + 1, fPlayedReplay);
+        this->startPlay(m, fPlayed, now.paused.retries + 1, fPlayedReplay, fPlayedLegacy);
         break;
       case Ask::kWatchReplay:
         if (!fSavedReplay.empty()) this->startPlay(m, fPlayed, 0, fSavedReplay);
@@ -277,6 +284,19 @@ struct Hooks {
       case Ask::kPreviousSet:
         put(m, Chosen{game.maps().stepFrom(now.chosen.set, what == Ask::kNextSet ? 1 : -1), {}});
         break;
+      case Ask::kSearchListing:
+        this->searchListing(m);
+        break;
+      case Ask::kMoreListing:
+        game.mirrors().fetchPage();
+        game.touchFound();
+        break;
+      case Ask::kWatchAsked: {
+        const std::string path = std::exchange(replayAsked(), {});
+        const ReplayRow *row = now.replays.find(path);
+        if (row != nullptr) this->startPlay(m, now.chosen, 0, path, row->legacyRules);
+        break;
+      }
       case Ask::kQuit: {
         sdl::SDL_Event quit{};
         quit.type = sdl::SDL_EVENT_QUIT;
@@ -286,12 +306,13 @@ struct Hooks {
     }
   }
 
-  template <class M> void startPlay(M &m, const Chosen &which, int retries, std::filesystem::path replay = {}) {
+  template <class M> void startPlay(M &m, const Chosen &which, int retries, std::filesystem::path replay = {}, bool legacyRules = false) {
     auto &game = osu::svc::game();
     if (which.set.empty() || which.diff.empty()) return;
-    if (!game.startPlay(which.set, which.diff, retries, replay)) return;
+    if (!game.startPlay(which.set, which.diff, retries, replay, legacyRules)) return;
     fPlayed = which;
     fPlayedReplay = std::move(replay);
+    fPlayedLegacy = legacyRules;
     put(m, Paused{.retries = retries});
     put(m, SettingsOpen{});
     put(m, ModsOpen{});
@@ -481,6 +502,100 @@ struct Hooks {
     put(m, OnScreen{Screen::kResults});
   }
 
+  // The listing's search, given to the mirrors half a second after the
+  // player stops changing it -- and at once, the first time the screen is up.
+  template <class M> void followListing(M &m) {
+    const Listing &listing = *m.template look<Listing>();
+    const bool here = m.template look<OnScreen>()->screen == Screen::kDownload;
+    if (!(listing == fListing)) {
+      fListing = listing;
+      fListingMovedAt = wallMs();
+    }
+    if (here && !fListingSearched) {
+      fListingSearched = true;
+      this->searchListing(m);
+    } else if (fListingMovedAt > 0.0 && wallMs() - fListingMovedAt > 500.0) {
+      this->searchListing(m);
+    }
+    auto &mirrors = osu::svc::game().mirrors();
+    putIfChanged(m, ListingState{.searching = mirrors.searching(), .found = mirrors.results().size(), .status = mirrors.status()});
+  }
+  template <class M> void searchListing(M &m) {
+    const Listing &listing = *m.template look<Listing>();
+    client::listing::Filters filters;
+    filters.fQuery = listing.query;
+    filters.fCategory = static_cast<client::listing::Category>(listing.category);
+    filters.fSort = static_cast<client::listing::Sort>(listing.sort);
+    filters.fDescending = listing.sort != 0 && listing.sort != 1;  // titles and artists A to Z, the rest highest first
+    auto &game = osu::svc::game();
+    game.mirrors().startSearch(filters);
+    game.mirrors().markOwnedResults();
+    game.touchFound();
+    fListingMovedAt = 0.0;
+    fListingSearched = true;
+  }
+
+  // The cards: what the mirrors found, each as it stands now.
+  template <class M> void followFound(M &m) {
+    auto &game = osu::svc::game();
+    auto &mirrors = game.mirrors();
+    const auto &results = mirrors.results();
+    const auto sign = std::tuple{game.foundRevision(), results.size(), mirrors.previewId()};
+    if (sign == fFoundSign) return;
+    fFoundSign = sign;
+    std::vector<std::pair<std::string, Found>> rows;
+    rows.reserve(results.size());
+    for (const client::listing::Entry &e : results) {
+      std::string key = std::to_string(e.fSetId);
+      rows.emplace_back(key, Found{.key = key,
+                                   .setId = e.fSetId,
+                                   .title = e.fTitle,
+                                   .artist = e.fArtist,
+                                   .creator = e.fCreator,
+                                   .status = e.fStatus,
+                                   .source = e.fSource,
+                                   .difficulties = e.fDiffCount > 0 ? e.fDiffCount : static_cast<int>(e.fDiffs.size()),
+                                   .starsLow = e.fStarsMin,
+                                   .starsHigh = e.fStarsMax,
+                                   .bpm = e.fBpm,
+                                   .plays = e.fPlayCount,
+                                   .favourites = e.fFavouriteCount,
+                                   .state = static_cast<int>(e.fSt),
+                                   .progress = e.fProgress,
+                                   .previewing = mirrors.previewId() == e.fSetId});
+    }
+    syncList<Found>(m, std::move(rows));
+  }
+
+  // The replays kept of the chosen difficulty, newest first.
+  template <class M> void followReplays(M &m) {
+    auto &game = osu::svc::game();
+    const Chosen &chosen = *m.template look<Chosen>();
+    std::string md5;
+    for (const auto &d : game.maps().diffs(chosen.set))
+      if (d.file == chosen.diff) md5 = d.md5;
+    const auto sign = std::pair{md5, game.replays().size()};
+    if (sign == fReplaysSign) return;
+    fReplaysSign = sign;
+    std::vector<std::pair<std::string, ReplayRow>> rows;
+    if (!md5.empty()) {
+      for (const client::ReplayIndexEntry *e : game.replays().forBeatmap(md5)) {
+        std::string key = e->fPath.string();
+        rows.emplace_back(key, ReplayRow{.key = key,
+                                         .label = e->fLabel,
+                                         .grade = e->fGrade,
+                                         .score = e->fScore.fTotalScore,
+                                         .maxCombo = e->fScore.fMaxCombo,
+                                         .great = e->fScore.f300,
+                                         .ok = e->fScore.f100,
+                                         .meh = e->fScore.f50,
+                                         .miss = e->fScore.fMiss,
+                                         .legacyRules = e->fRules == 1 || e->fLegacyFormat});
+      }
+    }
+    syncList<ReplayRow>(m, std::move(rows));
+  }
+
   // The newest notice in the corner, for four seconds.
   template <class M> void followNotices(M &m) {
     auto &game = osu::svc::game();
@@ -521,6 +636,18 @@ struct Hooks {
       case Screen::kResults:
         if (enter || key == in::kKeyEscape) return this->perform(m, Ask::kLeaveResults), true;
         return false;
+      case Screen::kDownload:
+        if (enter) return this->perform(m, Ask::kSearchListing), true;
+        if (key == in::kKeyEscape) {
+          if (!now.listing.query.empty()) return put(m, Listing{{}, now.listing.category, now.listing.sort}), true;
+          return put(m, OnScreen{Screen::kSongSelect}), true;
+        }
+        if (key == in::kKeyBackspace) {
+          Listing listing = now.listing;
+          popCharacter(listing.query);
+          return put(m, std::move(listing)), true;
+        }
+        return false;
       case Screen::kSongSelect:
         break;
       case Screen::kPlaying:
@@ -535,13 +662,10 @@ struct Hooks {
     }
     if (key == in::kKeyBackspace) {
       std::string text = now.search.text;
-      while (!text.empty()) {
-        const auto c = static_cast<unsigned char>(text.back());
-        text.pop_back();
-        if ((c & 0xC0) != 0x80) break;  // the lead byte of the last character gone
-      }
+      popCharacter(text);
       return put(m, Search{std::move(text), now.search.sort}), true;
     }
+    if (key == in::kKeyF4) return put(m, OnScreen{Screen::kDownload}), true;
     if (key == in::kKeyLeft || key == in::kKeyRight)
       return this->perform(m, key == in::kKeyRight ? Ask::kNextSet : Ask::kPreviousSet), true;
     if (key == in::kKeyUp || key == in::kKeyDown) {
@@ -569,10 +693,20 @@ struct Hooks {
     return false;
   }
   // Words typed: the search's, in song select.
+  // The last character of a UTF-8 string taken off.
+  static void popCharacter(std::string &text) {
+    while (!text.empty()) {
+      const auto c = static_cast<unsigned char>(text.back());
+      text.pop_back();
+      if ((c & 0xC0) != 0x80) break;  // its lead byte gone: the character is
+    }
+  }
   template <class M> bool typed(M &m, const Osu &now, std::uint32_t cp) {
-    if (now.screen.screen != Screen::kSongSelect || now.settingsOpen.open || now.deleteAsk.open || now.modsOpen.open) return false;
+    const Screen screen = now.screen.screen;
+    if ((screen != Screen::kSongSelect && screen != Screen::kDownload) || now.settingsOpen.open || now.deleteAsk.open || now.modsOpen.open)
+      return false;
     if (cp < 0x20 || cp == 0x7f) return false;
-    std::string text = now.search.text;
+    std::string text = screen == Screen::kDownload ? now.listing.query : now.search.text;
     if (cp < 0x80) {
       text.push_back(static_cast<char>(cp));
     } else if (cp < 0x800) {
@@ -588,7 +722,8 @@ struct Hooks {
       text.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
       text.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
     }
-    put(m, Search{std::move(text), now.search.sort});
+    if (screen == Screen::kDownload) put(m, Listing{std::move(text), now.listing.category, now.listing.sort});
+    else put(m, Search{std::move(text), now.search.sort});
     return true;
   }
 
@@ -601,6 +736,12 @@ struct Hooks {
   std::filesystem::path fPlayedReplay, fSavedReplay;
   double fSaveAt = 0.0;
   bool fReplayAtStart = false;
+  bool fPlayedLegacy = false;
+  Listing fListing;
+  double fListingMovedAt = 0.0;
+  bool fListingSearched = false;
+  std::tuple<std::uint64_t, std::size_t, long> fFoundSign{~0ull, 0, 0};
+  std::pair<std::string, std::size_t> fReplaysSign{"?", 0};
 };
 
 }  // namespace osu::ui

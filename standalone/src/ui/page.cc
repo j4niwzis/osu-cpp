@@ -16,6 +16,8 @@ import osu.ui.main_menu;
 import osu.ui.song_select;
 import osu.ui.play_screen;
 import osu.ui.results;
+import osu.ui.download_screen;
+import osu.svc.game;
 import osu.ui.settings_panel;
 import osu.ui.mods_panel;
 import osu.ui.delete_dialog;
@@ -58,6 +60,21 @@ inline auto page() {
           handle<CloseMods>([] { return detail::setTo(ModsOpen{false}); }),
           handle<AskDelete>([] { return model::over<DeleteAsk>([](DeleteAsk a) { a.open = !a.set.empty(); return a; }); }),
           handle<CancelDelete>([] { return model::over<DeleteAsk>([](DeleteAsk a) { a.open = false; return a; }); }),
+          handle<DownloadSet>([](const DownloadSet &d) {
+            osu::svc::game().mirrors().startDownloadForSet(d.setId);
+            osu::svc::game().touchFound();
+            return model::Nothing{};
+          }),
+          handle<PreviewSet>([](const PreviewSet &p) {
+            osu::svc::game().mirrors().togglePreviewForSet(p.setId);
+            osu::svc::game().touchFound();
+            return model::Nothing{};
+          }),
+          handle<WatchReplay>([](const WatchReplay &w) {
+            replayAsked() = w.path;
+            ask(Ask::kWatchAsked);
+            return model::Nothing{};
+          }),
           handle<Asked>([](const Asked &a) {
             ask(a.ask);
             return model::Nothing{};
@@ -69,6 +86,7 @@ inline auto page() {
              detail::screen(Screen::kSongSelect, songSelect()),
              detail::screen(Screen::kPlaying, playScreen()),
              detail::screen(Screen::kResults, results()),
+             detail::screen(Screen::kDownload, downloadScreen()),
              modsPanel(),
              settingsPanel(),
              deleteDialog(),

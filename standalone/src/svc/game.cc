@@ -19,6 +19,9 @@ import client.settings;
 import client.fonts;
 import client.replaycache;
 import client.playresult;
+import client.http;
+import client.listing;
+import client.mirrors;
 import osu.svc.maps;
 import osu.svc.music;
 import osu.svc.play;
@@ -67,8 +70,38 @@ class Game {
     fMaps.open(std::exchange(fLaunch.set, std::nullopt));
     fReplays.load(fMaps.dir().parent_path() / "replay-index.json");
     fReplays.refresh(fMaps.replayDir());
+    // The beatmap listing's mirrors: what they cannot do for themselves is
+    // the game's -- saying so, knowing what is here already, listing what
+    // they fetched, stepping the menu music aside for a preview.
+    fMirrors.setPreferred(static_cast<std::size_t>(std::max(0, fSettings.choice("mirror"))));
+    fMirrors.configure(
+        client::mirrors::Mirrors::Hooks{
+            .fNotify = [this](std::string text, skia::SkColor colour) { this->notify(std::move(text), colour); },
+            .fOwned = [this](long id) { return fMaps.owns(id); },
+            .fImport = [this](const std::filesystem::path &path) { return fMaps.adopt(path).has_value(); },
+            .fEntryChanged = [this](int) { ++fFoundRevision; },
+            .fSearchStarted = [this] { ++fFoundRevision; },
+            .fGain = [this] { return fSettings.value("master") * fSettings.value("music") * platform::sound::kMusicHeadroom; },
+            .fMusicPlaying = [this] { return !fMusic.playing().empty(); },
+            .fDuck = [this] { fMusic.hold(true); },
+            .fRestore = [this] { fMusic.hold(false); },
+            .fSync = [] { platform::web::syncMapStorage(); },
+        },
+        fMaps.dir());
     this->applyVolumes();
   }
+  // The network's answers taken in (searches, covers, downloads, previews):
+  // at every frame.
+  void tickNetwork() {
+    if (client::http::poll() > 0) ++fFoundRevision;
+    fMirrors.pollProgress();
+    fMirrors.pollPreview();
+    fMirrors.pollSearchRetry();
+  }
+  [[nodiscard]] client::mirrors::Mirrors &mirrors() noexcept { return fMirrors; }
+  // Moves when what the listing found, or the state of one of its cards, did.
+  [[nodiscard]] std::uint64_t foundRevision() const noexcept { return fFoundRevision; }
+  void touchFound() noexcept { ++fFoundRevision; }
   [[nodiscard]] bool started() const noexcept { return fStarted; }
   [[nodiscard]] const Launch &launch() const noexcept { return fLaunch; }
 
@@ -92,6 +125,7 @@ class Game {
     const float master = fSettings.value("master");
     fMusic.setGain(master * fSettings.value("music") * platform::sound::kMusicHeadroom);
     fPlay->judgements().setGain(master * fSettings.value("effect") * platform::sound::kEffectHeadroom);
+    fMirrors.setVolume(master * fSettings.value("music") * platform::sound::kMusicHeadroom);
   }
 
   // A play of a difficulty of a set: the music under the menus stopped, the
@@ -102,6 +136,7 @@ class Game {
     auto set = fMaps.setNow(setKey);
     if (!set) return false;
     fMusic.stop();
+    fMirrors.forgetPreview();
     PlayRequest request{.set = std::move(set),
                         .file = file,
                         .mods = fMods,
@@ -158,6 +193,8 @@ class Game {
   Music fMusic{fAudio};
   std::unique_ptr<Play> fPlay;
   client::ReplayIndex fReplays;
+  client::mirrors::Mirrors fMirrors;
+  std::uint64_t fFoundRevision = 0;
   skia::SkFont fUiFont, fDisplayFont;
   std::mt19937 fRng{std::random_device{}()};
   osu::ModSet fMods = osu::mod::kNone;

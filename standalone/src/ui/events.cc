@@ -29,6 +29,18 @@ struct CloseMods {};
 struct AskDelete {};
 struct CancelDelete {};
 
+// A card of the listing: its set downloaded, its preview played or stopped.
+struct DownloadSet {
+  long setId = 0;
+};
+struct PreviewSet {
+  long setId = 0;
+};
+// A kept replay of the chosen difficulty, watched.
+struct WatchReplay {
+  std::string path;
+};
+
 // ---- asked of the hooks: the game does them ----
 enum class Ask : std::uint8_t {
   kPlay,           // the chosen difficulty, played
@@ -43,6 +55,9 @@ enum class Ask : std::uint8_t {
   kNextSet,
   kPreviousSet,
   kQuit,           // the window closed
+  kSearchListing,  // the listing searched for what it says now
+  kMoreListing,    // the next page of it
+  kWatchAsked,     // the replay replayAsked() names, watched
 };
 // What is asked and not yet done: done by the hooks before the next frame.
 [[nodiscard]] inline std::vector<Ask> &asks() {
@@ -54,5 +69,10 @@ struct Asked {
   Ask ask = Ask::kPlay;
 };
 inline void ask(Ask what) { asks().push_back(what); }
+// The replay a WatchReplay asked for, until the hooks take it.
+[[nodiscard]] inline std::string &replayAsked() {
+  static std::string kept;
+  return kept;
+}
 
 }  // namespace osu::ui

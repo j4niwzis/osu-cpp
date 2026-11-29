@@ -21,9 +21,9 @@ namespace sc = skiff::scene;
 [[nodiscard]] inline std::string starsText(double stars) { return std::format("★ {:.2f}", stars); }
 
 // A set in the list: its title, its artist and mapper, its range of stars.
-inline auto setRow(const SetRow &row) {
+inline auto setRow(const SetRow &it) {
   using namespace skiff::ui;
-  return pressed(ChooseSet{row.key},
+  return pressed(ChooseSet{it.key},
       spec_for<SetRow>([](const SetRow &r) {
         return sc::Spec{.background = r.chosen ? colour::kCardChosen : colour::kCard,
                         .border = r.chosen ? std::optional<sc::Border>(sc::Border{.colour = colour::kAccent, .width = 2.0f})
@@ -41,9 +41,9 @@ inline auto setRow(const SetRow &row) {
 }
 
 // A difficulty of the chosen set: its name and stars, coloured by them.
-inline auto diffRow(const DiffRow &row) {
+inline auto diffRow(const DiffRow &it) {
   using namespace skiff::ui;
-  return pressed(ChooseDiff{row.key},
+  return pressed(ChooseDiff{it.key},
       spec_for<DiffRow>([](const DiffRow &d) {
         return sc::Spec{.background = d.chosen ? colour::kCardChosen : colour::kCard};
       },
@@ -55,6 +55,23 @@ inline auto diffRow(const DiffRow &row) {
           text_for<DiffRow>([](const DiffRow &d) { return d.version; }, line("", 15.0f, colour::kText, true)),
           spacer(sc::axes::kX),
           text_for<DiffRow>([](const DiffRow &d) { return starsText(d.stars); }, words("", 14.0f, colour::kTextDim)))));
+}
+
+// A kept replay of the chosen difficulty: its grade, score and hits;
+// pressed, watched.
+inline auto replayRow(const ReplayRow &it) {
+  using namespace skiff::ui;
+  return pressed(WatchReplay{it.key},
+      row(hbox(10.0f, {.fillX = true, .autoSize = sc::axes::kY, .padding = sc::Margin::all(8.0f), .cornerRadius = 8.0f,
+                       .background = colour::kCard, .hoverBackground = colour::kCardHover}),
+          text_for<ReplayRow>([](const ReplayRow &r) { return r.grade.empty() ? std::string("?") : r.grade; },
+                              words("", 18.0f, colour::kAccent, true)),
+          column(vbox(2.0f, {.grow = sc::axes::kX, .autoSize = sc::axes::kY}),
+                 text_for<ReplayRow>([](const ReplayRow &r) { return r.label; }, line("", 13.0f, colour::kText)),
+                 text_for<ReplayRow>([](const ReplayRow &r) {
+                   return std::format("{:L}   {}x   {} / {} / {} / {}{}", r.score, r.maxCombo, r.great, r.ok, r.meh, r.miss,
+                                      r.legacyRules ? "   (old rules)" : "");
+                 }, line("", 12.0f, colour::kTextDim)))));
 }
 
 // The chosen set, as the panel on the left says it.
@@ -108,8 +125,12 @@ inline auto songSelect() {
           column(vbox(12.0f, {.width = 520.0f, .fillY = true}),
                  detail::chosenPanel(),
                  scrolled({.fillX = true, .grow = sc::axes::kY},
-                          each<std::string, DiffRow>([](const DiffRow &d) { return detail::diffRow(d); },
-                                                     vbox(6.0f, {.fillX = true, .autoSize = sc::axes::kY})))),
+                          column(vbox(6.0f, {.fillX = true, .autoSize = sc::axes::kY}),
+                                 each<std::string, DiffRow>([](const DiffRow &d) { return detail::diffRow(d); },
+                                                            vbox(6.0f, {.fillX = true, .autoSize = sc::axes::kY})),
+                                 styled({.margin = sc::Margin{12.0f, 0.0f, 0.0f, 0.0f}}, words("replays", 15.0f, colour::kAccent, true)),
+                                 each<std::string, ReplayRow>([](const ReplayRow &r) { return detail::replayRow(r); },
+                                                              vbox(6.0f, {.fillX = true, .autoSize = sc::axes::kY}))))),
           scrolled({.grow = sc::axes::kX, .fillY = true},
                    each<std::string, SetRow>([](const SetRow &s) { return detail::setRow(s); },
                                              vbox(8.0f, {.fillX = true, .autoSize = sc::axes::kY})))),
@@ -119,6 +140,7 @@ inline auto songSelect() {
           detail::footerButton("Mods", OpenMods{}, colour::kBackground3),
           detail::footerButton("Random", Asked{Ask::kRandomSet}, colour::kBackground3),
           detail::footerButton("Delete", AskDelete{}, colour::kBackground3),
+          detail::footerButton("Download", GoTo{Screen::kDownload}, colour::kBackground3),
           spacer(sc::axes::kX),
           detail::footerButton("Play", Asked{Ask::kPlay}, colour::kAccent, 200.0f)));
 }

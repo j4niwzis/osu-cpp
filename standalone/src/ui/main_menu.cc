@@ -33,6 +33,7 @@ inline auto mainMenu() {
                          styled({.place = sc::anchor::kCentre}, words("osu!", 92.0f, colour::kText, true)))),
           column(vbox(14.0f, {.autoSize = sc::axes::kBoth, .alignSelf = sc::align::kMiddle}),
                  SendButton<GoTo>("Play", GoTo{Screen::kSongSelect}, button, buttonTheme(colour::kAccent, colour::kText, 20.0f)),
+                 SendButton<GoTo>("Download beatmaps", GoTo{Screen::kDownload}, button, buttonTheme(colour::kBackground3, colour::kText, 20.0f)),
                  SendButton<OpenSettings>("Settings", OpenSettings{}, button, buttonTheme(colour::kBackground3, colour::kText, 20.0f)),
                  SendButton<Asked>("Exit", Asked{Ask::kQuit}, button, buttonTheme(colour::kBackground4, colour::kTextDim, 20.0f)))),
       spacer(sc::axes::kY),

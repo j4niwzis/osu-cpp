@@ -14,7 +14,7 @@ import client.library;
 export namespace osu::ui {
 
 // ---- where the player is ----
-enum class Screen : std::uint8_t { kMainMenu, kSongSelect, kPlaying, kResults };
+enum class Screen : std::uint8_t { kMainMenu, kSongSelect, kPlaying, kResults, kDownload };
 struct OnScreen {
   Screen screen = Screen::kMainMenu;
   friend bool operator==(const OnScreen &, const OnScreen &) = default;
@@ -76,6 +76,48 @@ struct ChosenInfo {
   double ar = 0.0, cs = 0.0, od = 0.0, hp = 0.0;
   int objects = 0;
   friend bool operator==(const ChosenInfo &, const ChosenInfo &) = default;
+};
+
+// A replay of the chosen difficulty, kept on disk: keyed by its file.
+struct ReplayRow {
+  std::string key;  // its path
+  std::string label;
+  std::string grade;
+  std::int64_t score = 0;
+  int maxCombo = 0;
+  int great = 0, ok = 0, meh = 0, miss = 0;
+  bool legacyRules = false;
+  friend bool operator==(const ReplayRow &, const ReplayRow &) = default;
+};
+
+// ---- the beatmap listing (the mirrors) ----
+// What the listing is searched for: words, and the category and order
+// osu!'s search takes (client::listing's Category and Sort, as ints).
+struct Listing {
+  std::string query;
+  int category = 1;  // client::listing::Category::kLeaderboard, lazer's default
+  int sort = 4;      // client::listing::Sort::kRanked
+  friend bool operator==(const Listing &, const Listing &) = default;
+};
+struct ListingState {
+  bool searching = false;
+  std::size_t found = 0;
+  std::string status;
+  friend bool operator==(const ListingState &, const ListingState &) = default;
+};
+// A set the listing found, as its card shows it: keyed by its online id.
+struct Found {
+  std::string key;
+  long setId = 0;
+  std::string title, artist, creator, status, source;
+  int difficulties = 0;
+  double starsLow = 0.0, starsHigh = 0.0;
+  double bpm = 0.0;
+  long plays = 0, favourites = 0;
+  int state = 0;  // client::listing::Entry::St: idle, fetching, done, error
+  float progress = 0.0f;
+  bool previewing = false;
+  friend bool operator==(const Found &, const Found &) = default;
 };
 
 // ---- dialogs and panels ----
@@ -175,6 +217,10 @@ struct Osu {
   ChosenInfo info;
   skiff::model::Keyed<std::string, SetRow> sets;
   skiff::model::Keyed<std::string, DiffRow> diffs;
+  skiff::model::Keyed<std::string, ReplayRow> replays;
+  Listing listing;
+  ListingState listingState;
+  skiff::model::Keyed<std::string, Found> found;
   DeleteAsk deleteAsk;
   Mods mods;
   ModsOpen modsOpen;

@@ -12,6 +12,8 @@ import skiff.app;
 import platform.clock;
 import osu.svc.game;
 import osu.svc.play;
+import client.listing;
+import client.mirrors;
 
 export namespace osu::ui {
 
@@ -102,6 +104,58 @@ class Backdrop : public skiff::scene::Node {
   bool fPending = false;
   skia::Sp<skia::SkImage> fNowShown, fBefore;
   double fNow = 0.0, fFadeFrom = 0.0;
+};
+
+// A card's cover in the beatmap listing: the set's thumbnail as the
+// mirrors fetch it (asked for once the card is up), rounded; a plain tile
+// until it comes. Given the set's online id (read).
+class Cover : public skiff::scene::Node {
+ public:
+  Cover(float width, float height) { this->apply(skiff::scene::Spec{.width = width, .height = height}); }
+  void read(long setId) {
+    if (setId == fSetId) return;
+    fSetId = setId;
+    fImage = nullptr;
+    fAskedAt = 0.0;
+    this->markDamaged();
+  }
+  void update(double nowMs) {
+    if (fImage || fSetId <= 0) return;
+    auto &mirrors = osu::svc::game().mirrors();
+    const std::size_t at = mirrors.indexOfSet(fSetId);
+    if (at >= mirrors.results().size()) return;
+    if (const auto &thumb = mirrors.results()[at].fThumb) {
+      fImage = thumb;
+      this->markDamaged();
+      return;
+    }
+    // Asked again now and then: the mirrors walk their hosts, and come
+    // back to one that refused after a while.
+    if (fAskedAt == 0.0 || nowMs - fAskedAt > 2000.0) {
+      fAskedAt = nowMs;
+      mirrors.requestThumb(at);
+    }
+  }
+  [[nodiscard]] bool wantsTick() const { return !fImage && fSetId > 0; }
+  [[nodiscard]] bool acceptsInput() const { return false; }
+
+  template <class Hooks, class P> void drawSelf(this auto &self, Hooks &hooks, P &p, float alpha) {
+    if constexpr (requires { p.canvas(); }) {
+      if (skia::SkCanvas *canvas = p.canvas()) {
+        detail::inBox(canvas, self.fState.fBounds, [&](float w, float h) {
+          canvas->clipRRect(skia::SkRRect::MakeRectXY(skia::SkRect::MakeWH(w, h), 8.0f, 8.0f), true);
+          canvas->drawRect(skia::SkRect::MakeWH(w, h), detail::fill(0xff332942u));
+          detail::cover(canvas, self.fImage, w, h, alpha);
+        });
+      }
+    }
+    skiff::scene::detail::paintOver(hooks, self.fState, p, alpha);
+  }
+
+ private:
+  long fSetId = 0;
+  skia::Sp<skia::SkImage> fImage;
+  double fAskedAt = 0.0;
 };
 
 // The logo's disc: pink, ringed in white, beating softly while a song

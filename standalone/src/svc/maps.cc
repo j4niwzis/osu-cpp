@@ -33,6 +33,7 @@ struct SetSummary {
 struct DiffSummary {
   std::string file;  // the .osu inside the archive, what the play loads
   std::string version;
+  std::string md5;  // of the .osu: how a replay names what it was played on
   double stars = 0.0;
   double lengthMs = 0.0;
   double ar = 0.0, cs = 0.0, od = 0.0, hp = 0.0;
@@ -130,6 +131,7 @@ class Maps {
     for (const osu::BeatmapInfo &info : fLibrary.infosFor(index)) {
       out.push_back({.file = info.fFilename,
                      .version = info.fMeta.fVersion,
+                     .md5 = info.fMd5,
                      .stars = fRanked ? info.fStarsRanked : info.fStars,
                      .lengthMs = info.fLengthMs,
                      .ar = info.fDiff.fAr,
@@ -210,6 +212,16 @@ class Maps {
     ++fRevision;
     return this->keyAt(fLibrary.selSet());  // the library chose what it added
   }
+  // An archive already in the maps directory (a download), listed; its
+  // key, or none.
+  std::optional<std::string> adopt(const std::filesystem::path &archive) {
+    if (!fLibrary.addOszToLibrary(archive, true, client::parseQuery(fQuery))) return std::nullopt;
+    platform::web::syncMapStorage();
+    ++fRevision;
+    return this->keyAt(fLibrary.selSet());
+  }
+  // Whether a set of this online id is here already.
+  [[nodiscard]] bool owns(long onlineId) const { return fLibrary.libraryIndexForSet(static_cast<int>(onlineId)) >= 0; }
   // A set taken off the disk: its archive's name, for saying so.
   std::string remove(std::string_view key) {
     const int index = this->indexOf(key);
