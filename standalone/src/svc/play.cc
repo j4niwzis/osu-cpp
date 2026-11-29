@@ -318,6 +318,10 @@ class Play {
     return saved;
   }
   [[nodiscard]] bool legacyRules() const { return fEngine && fEngine->rules() == osu::RuleSet::kLegacyClient; }
+  [[nodiscard]] osu::RuleSet rules() const { return fEngine ? fEngine->rules() : osu::RuleSet::kLazer; }
+  [[nodiscard]] const osu::ComboInfo &combo() const noexcept { return fCombo; }
+  [[nodiscard]] const osu::StarRating &attributes() const noexcept { return fAttributes; }
+  [[nodiscard]] const std::filesystem::path &replayPath() const noexcept { return fReplayPath; }
   [[nodiscard]] const std::filesystem::path &savedReplay() const noexcept { return fSavedReplay; }
   [[nodiscard]] const std::vector<osu::InputEvent> &recorded() const noexcept { return fRecorded; }
   [[nodiscard]] client::JudgementPresenter &judgements() noexcept { return fJudgements; }

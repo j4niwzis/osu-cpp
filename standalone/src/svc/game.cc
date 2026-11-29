@@ -22,6 +22,10 @@ import client.playresult;
 import client.http;
 import client.listing;
 import client.mirrors;
+import client.video;
+import client.videoexport;
+import client.hitsoundmix;
+import client.util;
 import osu.svc.maps;
 import osu.svc.music;
 import osu.svc.play;
@@ -165,6 +169,82 @@ class Game {
     return result;
   }
 
+  // The play just finished (or watched), rendered to a video of this size
+  // in the background: under the user's data folder, videos/, its name the
+  // replay's or the difficulty's. Empty: it started; else why not.
+  [[nodiscard]] std::string exportVideo(int width, int height) {
+    if (fExporter.active()) return "a video is already being rendered";
+    Play &play = *fPlay;
+    const osu::Beatmap *map = play.map();
+    if (map == nullptr || !play.set() || play.recorded().empty()) return "nothing to export: no play recorded";
+    client::ReplayVideoExporter::Request request;
+    request.fOptions.fWidth = width;
+    request.fOptions.fHeight = height;
+    request.fOptions.fFps = 60;
+    const std::string stem = !play.replayPath().empty() ? play.replayPath().stem().string()
+                                                        : std::filesystem::path(play.file()).stem().string();
+    std::string safe;
+    for (const char c : stem) safe.push_back(static_cast<unsigned char>(c) < 0x20 || c == '/' || c == '\\' || c == ':' || c == '\'' ? '_' : c);
+    std::error_code ec;
+    const auto folder = platform::system::applicationDataPath() / "videos";
+    std::filesystem::create_directories(folder, ec);
+    request.fOptions.fOutput = folder / std::format("{}-{}x{}.mp4", safe, width, height);
+    // The song, with the hits mixed in as they were played.
+    if (!map->fMeta.fAudioFilename.empty()) {
+      const auto bytes = play.set()->findFile(map->fMeta.fAudioFilename);
+      if (!bytes.empty()) {
+        const auto temporary = std::filesystem::temp_directory_path(ec);
+        const auto audioPath = temporary / std::filesystem::path(map->fMeta.fAudioFilename).filename();
+        {
+          std::ofstream out(audioPath, std::ios::binary);
+          out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        }
+        request.fOptions.fAudio = audioPath;
+        const float master = fSettings.value("master");
+        if (const auto mixed = client::mixReplayAudio(bytes, client::detail::fileExtension(map->fMeta.fAudioFilename), *map,
+                                                      play.recorded(), play.mods(), play.rules(), *play.set(), *fSkin,
+                                                      master * fSettings.value("music"), master * fSettings.value("effect"),
+                                                      temporary / (safe + "-mixed.wav")))
+          request.fOptions.fAudio = *mixed;
+      }
+    }
+    // Slider bodies at the video's scale, on the CPU, where its frames are drawn.
+    const float scale = 0.8f * std::min(static_cast<float>(width) / static_cast<float>(osu::kPlayfieldWidth),
+                                        static_cast<float>(height) / static_cast<float>(osu::kPlayfieldHeight));
+    fSkin->precomputeSliderBodies(*map, play.combo(), scale, {});
+    request.fMap = *map;
+    request.fCombo = play.combo();
+    request.fEvents = play.recorded();
+    request.fMods = play.mods();
+    request.fRules = play.rules();
+    request.fSkin = fSkin.get();
+    request.fFont = fUiFont;
+    request.fDisplayFont = fDisplayFont;
+    request.fCursorSize = fSettings.value("cursorsize");
+    request.fDim = fSettings.value("dim");
+    request.fHitLighting = fSettings.flag("hitlighting");
+    request.fShowCursor = fSettings.flag("cursor");
+    request.fCursorTrail = fSettings.flag("cursortrail");
+    request.fAttributes = play.attributes();
+    for (const auto &info : play.set()->fBeatmaps) {
+      if (info.fMeta.fBackground.empty()) continue;
+      if (const auto bytes = play.set()->findFile(info.fMeta.fBackground); !bytes.empty()) {
+        request.fBackground = client::loadImage(bytes);
+        break;
+      }
+    }
+    std::println(std::cerr, "[export] writing {}", request.fOptions.fOutput.string());
+    return fExporter.start(std::move(request));
+  }
+  // How the render is going: none when nothing is being rendered. A
+  // finished one is said once, and let go.
+  [[nodiscard]] std::optional<client::ReplayVideoExporter::Status> exportStatus() {
+    if (!fExporter.active()) return std::nullopt;
+    auto status = fExporter.status();
+    if (status.fFinished) fExporter.clearFinished();
+    return status;
+  }
+
   // Mods and autoplay, as the mod select leaves them.
   [[nodiscard]] osu::ModSet mods() const noexcept { return fMods; }
   void setMods(osu::ModSet mods) noexcept { fMods = mods; }
@@ -199,6 +279,7 @@ class Game {
   client::mirrors::Mirrors fMirrors;
   std::uint64_t fFoundRevision = 0;
   SkinOffer fSkinOffer;
+  client::ReplayVideoExporter fExporter;
   skia::SkFont fUiFont, fDisplayFont;
   std::mt19937 fRng{std::random_device{}()};
   osu::ModSet fMods = osu::mod::kNone;

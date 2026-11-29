@@ -60,6 +60,7 @@ enum class Ask : std::uint8_t {
   kWatchAsked,     // the replay replayAsked() names, watched
   kSkinDownload,   // the classic artwork fetched
   kSkinDecline,    // and not, ever
+  kExportVideo,    // the play just finished, rendered to a video
 };
 // What is asked and not yet done: done by the hooks before the next frame.
 [[nodiscard]] inline std::vector<Ask> &asks() {

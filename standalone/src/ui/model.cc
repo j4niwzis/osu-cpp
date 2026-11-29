@@ -207,6 +207,14 @@ struct Result {
   friend bool operator==(const Result &, const Result &) = default;
 };
 
+// The video of the play just finished: which size, and how its render goes.
+struct Export {
+  int preset = 1;  // client::kVideoPresets: 720p, 1080p, 1440p, 4K
+  bool busy = false;
+  std::string status;
+  friend bool operator==(const Export &, const Export &) = default;
+};
+
 // ---- around everything ----
 // A word in the corner for a while: an import, a deletion, a failure.
 struct Notice {
@@ -244,6 +252,7 @@ struct Osu {
   Licence licence;
   Paused paused;
   Result result;
+  Export exporting;
   Notice notice;
   NowPlaying nowPlaying;
 };

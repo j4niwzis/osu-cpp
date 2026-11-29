@@ -68,7 +68,14 @@ inline auto results() {
                  SendButton<Asked>("Retry", Asked{Ask::kRetry}, button, buttonTheme(colour::kBackground3)),
                  spec_for<Result>([](const Result &r) { return sc::Spec{.visible = r.replaySaved}; },
                                   SendButton<Asked>("Watch replay", Asked{Ask::kWatchReplay}, button, buttonTheme(colour::kBackground3))),
-                 SendButton<Asked>("Back", Asked{Ask::kLeaveResults}, button, buttonTheme(colour::kAccent)))),
+                 SendButton<Asked>("Back", Asked{Ask::kLeaveResults}, button, buttonTheme(colour::kAccent))),
+             // The play as a video: its size, and how the render goes.
+             row(hbox(14.0f, {.autoSize = sc::axes::kBoth, .alignSelf = sc::align::kMiddle}),
+                 bound<skiff::model::Field<&Export::preset>>(ChoiceTabs<int>({{"720p", 0}, {"1080p", 1}, {"1440p", 2}, {"4K", 3}})),
+                 spec_for<Export>([](const Export &e) { return sc::Spec{.disabled = e.busy}; },
+                                  SendButton<Asked>("Export video", Asked{Ask::kExportVideo}, button, buttonTheme(colour::kBackground3)))),
+             styled({.alignSelf = sc::align::kMiddle},
+                    text_for<Export>([](const Export &e) { return e.status; }, words("", 13.0f, colour::kTextDim)))),
       spacer(sc::axes::kY));
 }
 

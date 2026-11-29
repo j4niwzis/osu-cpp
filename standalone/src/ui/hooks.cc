@@ -22,6 +22,7 @@ import client.playresult;
 import client.listing;
 import client.mirrors;
 import client.replaycache;
+import client.video;
 import osu.svc.game;
 import osu.svc.maps;
 import osu.svc.skin_offer;
@@ -57,6 +58,7 @@ struct Hooks {
     this->followFound(m);
     this->followReplays(m);
     this->followSkinOffer(m);
+    this->followExport(m);
     this->followNotices(m);
     m.endBatch();
   }
@@ -311,6 +313,15 @@ struct Hooks {
         game.skinOffer().decline();
         put(m, SkinAsk{});
         break;
+      case Ask::kExportVideo: {
+        const auto &preset = client::kVideoPresets[static_cast<std::size_t>(std::clamp(now.exporting.preset, 0, 3))];
+        const std::string error = game.exportVideo(preset.fWidth, preset.fHeight);
+        Export state = now.exporting;
+        state.busy = error.empty();
+        state.status = error.empty() ? std::string("rendering 0%") : error;
+        put(m, std::move(state));
+        break;
+      }
       case Ask::kQuit: {
         sdl::SDL_Event quit{};
         quit.type = sdl::SDL_EVENT_QUIT;
@@ -623,6 +634,22 @@ struct Hooks {
     }
     const SkinAsk &shown = *m.template look<SkinAsk>();
     if (shown.open) putIfChanged(m, SkinAsk{.open = true, .downloading = offer.downloading(), .status = offer.status()});
+  }
+
+  // A video being rendered: how far, and where it went.
+  template <class M> void followExport(M &m) {
+    auto status = osu::svc::game().exportStatus();
+    if (!status) return;
+    Export state = *m.template look<Export>();
+    if (!status->fFinished) {
+      state.busy = true;
+      state.status = std::format("rendering {}%   {}x{}", status->fPercent, status->fWidth, status->fHeight);
+    } else {
+      state.busy = false;
+      state.status = status->fOk ? std::format("saved {}", status->fMessage) : std::format("export failed: {}", status->fMessage);
+      osu::svc::game().notify(state.status, status->fOk ? colour::kOk : colour::kDanger);
+    }
+    putIfChanged(m, std::move(state));
   }
 
   // The newest notice in the corner, for four seconds.
